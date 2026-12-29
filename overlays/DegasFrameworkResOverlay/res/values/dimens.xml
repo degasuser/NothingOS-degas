@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Exact Xiaomi 14T (degas) status bar height & cutout fit -->
+    <dimen name="status_bar_height">102px</dimen>
+    <dimen name="status_bar_height_default">102px</dimen>
+    <dimen name="status_bar_height_portrait">102px</dimen>
+    <dimen name="status_bar_height_landscape">36dp</dimen>
+
+    <!-- Xiaomi 14T (degas) display rounded corners -->
+    <dimen name="rounded_corner_radius">106px</dimen>
+    <dimen name="rounded_corner_radius_top">106px</dimen>
+    <dimen name="rounded_corner_radius_bottom">106px</dimen>
+    <dimen name="rounded_corner_content_padding">68px</dimen>
+</resources>

@@ -1,0 +1,10 @@
+work/
+out/
+*.img
+*.7z*
+*.tar.zst*
+*.zip
+*.jks
+*.apk
+__pycache__/
+*.pyc

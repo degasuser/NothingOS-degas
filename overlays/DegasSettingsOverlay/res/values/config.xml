@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="config_show_smooth_display">true</bool>
+    <bool name="config_show_system_update_settings">false</bool>
+    <integer name="high_refresh_rate_uh">144</integer>
+</resources>
