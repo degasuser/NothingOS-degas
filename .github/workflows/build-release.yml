@@ -93,8 +93,8 @@ jobs:
 
           "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -x -i "$RUNNER_TEMP/work/base/imgs/vendor.img" -o "$RUNNER_TEMP/work/base/extracted"
           "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -x -i "$RUNNER_TEMP/work/base/imgs/odm.img" -o "$RUNNER_TEMP/work/base/extracted"
-          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -X /etc/displayconfig -i "$RUNNER_TEMP/work/base/imgs/product.img" -o "$RUNNER_TEMP/work/base/extracted"
-          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -X /etc/vintf -i "$RUNNER_TEMP/work/base/imgs/product.img" -o "$RUNNER_TEMP/work/base/extracted"
+          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -r -f -X /etc/displayconfig -i "$RUNNER_TEMP/work/base/imgs/product.img" -o "$RUNNER_TEMP/work/base/extracted"
+          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -r -f -X /etc/vintf -i "$RUNNER_TEMP/work/base/imgs/product.img" -o "$RUNNER_TEMP/work/base/extracted"
           rm -f "$RUNNER_TEMP/work/base/imgs/vendor.img" "$RUNNER_TEMP/work/base/imgs/odm.img" "$RUNNER_TEMP/work/base/imgs/product.img"
           df -h
 
@@ -109,10 +109,11 @@ jobs:
           cat "$RUNNER_TEMP/work/dl/metroid"/*image-logical.tar.zst.* | zstd -dc -T0 \
             | tar -xf - -C "$RUNNER_TEMP/work/metroid/imgs" --wildcards '*product.img'
           rm -f "$RUNNER_TEMP/work/dl/metroid"/*image-logical.tar.zst.*
-          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -X /app/EssentialApps -i "$RUNNER_TEMP/work/metroid/imgs/product.img" -o "$RUNNER_TEMP/work/metroid/extracted"
-          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -X /priv-app/AICorePrebuilt -i "$RUNNER_TEMP/work/metroid/imgs/product.img" -o "$RUNNER_TEMP/work/metroid/extracted"
-          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -X /etc/sysconfig/com.nothing.essentialapps.xml -i "$RUNNER_TEMP/work/metroid/imgs/product.img" -o "$RUNNER_TEMP/work/metroid/extracted"
+          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -r -f -X /app/EssentialApps -i "$RUNNER_TEMP/work/metroid/imgs/product.img" -o "$RUNNER_TEMP/work/metroid/extracted"
+          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -r -f -X /priv-app/AICorePrebuilt -i "$RUNNER_TEMP/work/metroid/imgs/product.img" -o "$RUNNER_TEMP/work/metroid/extracted"
+          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -f -X /etc/sysconfig/com.nothing.essentialapps.xml -i "$RUNNER_TEMP/work/metroid/imgs/product.img" -o "$RUNNER_TEMP/work/metroid/extracted"
           rm -f "$RUNNER_TEMP/work/metroid/imgs/product.img"
+          ls -la "$RUNNER_TEMP/work/metroid/extracted/product/app/EssentialApps" "$RUNNER_TEMP/work/metroid/extracted/product/priv-app/AICorePrebuilt"
           df -h
 
       - name: Download & extract Nothing OS 5.0 Galaxian MTK base (staged)
@@ -158,28 +159,42 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cat <<EOF > "$RUNNER_TEMP/release_notes.md"
-          ## Nothing OS 5.0 Hybrid (Android 17) для Xiaomi 14T (\`degas\`) — \`${{ inputs.release_tag }}\`
+          python3 - <<'PYEOF'
+          import os
+          from pathlib import Path
+          rt = Path(os.environ["RUNNER_TEMP"])
+          tag = "${{ inputs.release_tag }}"
+          gal = "${{ inputs.galaxian_tag }}"
+          met = "${{ inputs.metroid_tag }}"
+          arch_sums = (rt / "work/release/ARCHIVE_SHA256SUMS").read_text().strip()
+          img_sums = (rt / "work/out/SHA256SUMS").read_text().strip()
+          notes = f"""## Nothing OS 5.0 Hybrid (Android 17) для Xiaomi 14T (`degas`) — `{tag}`
 
-          - **Основа (\`vendor\`/\`odm\`/ядро/модем)**: Xiaomi 14T EEA **\`OS3.0.306.0.WNEEUXM\`**
-          - **Системная база**: Nothing OS 5.0 (Android 17) **\`${{ inputs.galaxian_tag }}\`** (MediaTek MSSI 64-only)
-          - **Гибридные фичи Phone (3)**: **\`${{ inputs.metroid_tag }}\`** (\`EssentialApps\`, \`AICorePrebuilt\`, All-Day AOD, Stepless Volume, Essential Voice, Flip to Record, Slide Curve, 144 Гц)
+          - **Основа (`vendor`/`odm`/ядро/модем)**: Xiaomi 14T EEA **`OS3.0.306.0.WNEEUXM`** (HyperOS 3.0, Android 16 / Vendor API 34)
+          - **Системная база**: Nothing OS 5.0 (Android 17) **`{gal}`** (нативная 64-bit MediaTek MSSI: родной MTK RIL/IMS/VoLTE и MediaTek Bluetooth APEX)
+          - **Гибридные фичи Phone (3)**: **`{met}`** (`EssentialApps`, `AICorePrebuilt`, All-Day AOD, Stepless Volume, Essential Voice, Flip to Record, Slide Curve, 144 Гц)
 
           ### Установка
-          1. Скачайте **все части архива** (\`.7z.001\`, \`.002\`, \`.003\`) в одну папку и распакуйте **7-Zip**.
-          2. Убедитесь, что на телефоне стоит база **\`OS3.0.306.0.WNEEUXM\`** и разблокирован загрузчик.
-          3. Переведите 14T в Fastboot (\`Power + Vol-\`) и запустите \`flash-all.bat\` (Windows) или \`./flash-all.sh\` (Linux/macOS). Сделайте wipe data при запросе.
+          1. Скачайте **все части архива** (`.7z.001`, `.002`, `.003`) в одну папку и распакуйте **7-Zip** (открыв `.001`).
+          2. Убедитесь, что на телефоне стоит сток **`OS3.0.306.0.WNEEUXM`** и разблокирован загрузчик.
+          3. Переведите 14T в **Fastboot** (`Power + Vol-`) и запустите `flash-all.bat` (Windows) или `./flash-all.sh` (Linux/macOS). Сделайте wipe data (`Y`) при запросе.
 
-          ### Контрольные суммы архивов (\`ARCHIVE_SHA256SUMS\`)
-          \`\`\`
-          $(cat "$RUNNER_TEMP/work/release/ARCHIVE_SHA256SUMS")
-          \`\`\`
+          > **Важно:** Сборка верифицирована программно (`secilc`, `fsck.erofs`, `dump.erofs`, `objdump`, `apksigner`, `7z t`), но не запускалась на физическом 14T. Сделайте бэкап и при любых проблемах присылайте `adb logcat -b all -d` и `dmesg`.
 
-          ### Контрольные суммы образов (\`SHA256SUMS\`)
-          \`\`\`
-          $(cat "$RUNNER_TEMP/work/out/SHA256SUMS")
-          \`\`\`
-          EOF
+          ### Контрольные суммы архивов (`ARCHIVE_SHA256SUMS`)
+          ```
+          {arch_sums}
+          ```
+
+          ### Контрольные суммы образов (`SHA256SUMS`)
+          ```
+          {img_sums}
+          ```
+          """
+          # Dedent cleanly
+          import textwrap
+          (rt / "release_notes.md").write_text(textwrap.dedent(notes))
+          PYEOF
 
           gh release delete "${{ inputs.release_tag }}" -y 2>/dev/null || true
           gh release create "${{ inputs.release_tag }}" \
