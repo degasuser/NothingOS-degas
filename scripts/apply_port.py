@@ -248,6 +248,10 @@ def sync_erofs_configs(part: str, part_root: Path, cfg_dir: Path) -> None:
         entries = []
         if str(rel) != ".":
             entries.append((dp, True))
+        for dn in dirnames:
+            sub = dp / dn
+            if sub.is_symlink():
+                entries.append((sub, False))
         for fn in filenames:
             entries.append((dp / fn, False))
 
