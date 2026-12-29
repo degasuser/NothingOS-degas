@@ -1,0 +1,190 @@
+name: Build & Release Nothing OS 5.0 Hybrid (Xiaomi 14T / degas)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "GitHub Release tag"
+        required: true
+        default: "v1.0-hybrid"
+      galaxian_tag:
+        description: "Nothing Phone (3a) Lite (Galaxian) Nothing OS 5.0 tag in spike0en/nothing_archive"
+        required: true
+        default: "Galaxian_C5.0-261215-1801"
+      metroid_tag:
+        description: "Nothing Phone (3) (Metroid) Nothing OS 5.0 tag in spike0en/nothing_archive"
+        required: true
+        default: "Metroid_C5.0-261127-1550"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Free disk space on runner
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache /usr/local/.ghcup /usr/share/swift || true
+          sudo docker system prune -af || true
+          df -h
+
+      - name: Checkout NothingOS-degas
+        uses: actions/checkout@v4
+
+      - name: Install porting dependencies & Android tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zstd p7zip-full aria2 aapt apksigner zipalign binutils-aarch64-linux-gnu flex bison curl unzip
+          mkdir -p "$RUNNER_TEMP/tools/erofs" "$RUNNER_TEMP/work"/{dl/degas,dl/galaxian,dl/metroid,base/imgs,base/extracted,galaxian/imgs,galaxian/extracted,metroid/imgs,metroid/extracted,overlays_out,keys,extras,out,release}
+
+          # Android-enabled erofs-utils v1.9.4
+          gh release download v1.9.4-261112 -R sekaiacg/erofs-utils -p '*Linux_x86_64.zip' -D "$RUNNER_TEMP/tools"
+          unzip -qo "$RUNNER_TEMP/tools"/erofs-tools-*Linux_x86_64.zip -d "$RUNNER_TEMP/tools/erofs"
+          chmod +x "$RUNNER_TEMP/tools/erofs"/*
+          rm -f "$RUNNER_TEMP/tools"/erofs-tools-*.zip
+
+          # payload-dumper-go 2.1.0
+          gh release download 2.1.0 -R ssut/payload-dumper-go -p 'payload-dumper-go_2.1.0_linux_amd64.tar.gz' -D "$RUNNER_TEMP/tools"
+          tar -xzf "$RUNNER_TEMP/tools/payload-dumper-go_2.1.0_linux_amd64.tar.gz" -C "$RUNNER_TEMP/tools"
+          chmod +x "$RUNNER_TEMP/tools/payload-dumper-go"
+          rm -f "$RUNNER_TEMP/tools/payload-dumper-go_2.1.0_linux_amd64.tar.gz"
+
+          # Official aapt2
+          curl -sL "https://dl.google.com/dl/android/maven2/com/android/tools/build/aapt2/9.7.0-alpha02-17249039/aapt2-9.7.0-alpha02-17249039-linux.jar" -o "$RUNNER_TEMP/tools/aapt2.jar"
+          unzip -qo "$RUNNER_TEMP/tools/aapt2.jar" aapt2 -d "$RUNNER_TEMP/tools"
+          chmod +x "$RUNNER_TEMP/tools/aapt2"
+          rm -f "$RUNNER_TEMP/tools/aapt2.jar"
+
+          # Clean Camera2 fallback (GrapheneOS Camera v95)
+          gh release download 95 -R GrapheneOS/Camera -p 'Camera-95.apk' -D "$RUNNER_TEMP/work/extras"
+
+          # Build Android 17-capable secilc (nlmsg support)
+          git clone --depth=1 https://github.com/SELinuxProject/selinux.git "$RUNNER_TEMP/tools/selinux"
+          make -C "$RUNNER_TEMP/tools/selinux/libsepol" -j"$(nproc)"
+          cc -I"$RUNNER_TEMP/tools/selinux/libsepol/include" -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 \
+            "$RUNNER_TEMP/tools/selinux/secilc/secilc.c" \
+            -L"$RUNNER_TEMP/tools/selinux/libsepol/src" \
+            -Wl,-rpath,"$RUNNER_TEMP/tools/selinux/libsepol/src" \
+            -lsepol -o "$RUNNER_TEMP/tools/secilc"
+
+          # Generate RRO signing keystore
+          keytool -genkeypair -keystore "$RUNNER_TEMP/work/keys/rro-release.jks" -alias rro \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass nothingdegas -keypass nothingdegas \
+            -dname "CN=NothingOS-degas, OU=Port, O=Community, L=EU, S=EU, C=EU"
+
+      - name: Download & extract Xiaomi 14T OS3.0.306.0.WNEEUXM base (staged)
+        run: |
+          aria2c -x 16 -s 16 -k 2M --file-allocation=none --console-log-level=warn \
+            -d "$RUNNER_TEMP/work/dl/degas" -o degas_os3.0.306.zip \
+            "https://cdnorg.d.miui.com/OS3.0.306.0.WNEEUXM/degas_eea_global-ota_full-OS3.0.306.0.WNEEUXM-user-16.0-9185f22dfe.zip" \
+            "https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS3.0.306.0.WNEEUXM/degas_eea_global-ota_full-OS3.0.306.0.WNEEUXM-user-16.0-9185f22dfe.zip" \
+            "https://bn.d.miui.com/OS3.0.306.0.WNEEUXM/degas_eea_global-ota_full-OS3.0.306.0.WNEEUXM-user-16.0-9185f22dfe.zip"
+
+          "$RUNNER_TEMP/tools/payload-dumper-go" -c 8 \
+            -p vendor,odm,vbmeta,vbmeta_system,vbmeta_vendor,product \
+            -o "$RUNNER_TEMP/work/base/imgs" "$RUNNER_TEMP/work/dl/degas/degas_os3.0.306.zip"
+          rm -f "$RUNNER_TEMP/work/dl/degas/degas_os3.0.306.zip"
+
+          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -x -i "$RUNNER_TEMP/work/base/imgs/vendor.img" -o "$RUNNER_TEMP/work/base/extracted"
+          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -x -i "$RUNNER_TEMP/work/base/imgs/odm.img" -o "$RUNNER_TEMP/work/base/extracted"
+          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -X /etc/displayconfig -i "$RUNNER_TEMP/work/base/imgs/product.img" -o "$RUNNER_TEMP/work/base/extracted"
+          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -X /etc/vintf -i "$RUNNER_TEMP/work/base/imgs/product.img" -o "$RUNNER_TEMP/work/base/extracted"
+          rm -f "$RUNNER_TEMP/work/base/imgs/vendor.img" "$RUNNER_TEMP/work/base/imgs/odm.img" "$RUNNER_TEMP/work/base/imgs/product.img"
+          df -h
+
+      - name: Download & extract Nothing Phone (3) Metroid flagship apps (staged)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${{ inputs.metroid_tag }}" -R spike0en/nothing_archive --json assets \
+            --jq '.assets[] | select(.name | test("image-logical")) | .url' > "$RUNNER_TEMP/work/dl/metroid/urls.txt"
+          aria2c -i "$RUNNER_TEMP/work/dl/metroid/urls.txt" -j 4 -x 16 -s 16 -k 2M --file-allocation=none --console-log-level=warn \
+            -d "$RUNNER_TEMP/work/dl/metroid"
+          cat "$RUNNER_TEMP/work/dl/metroid"/*image-logical.tar.zst.* | zstd -dc -T0 \
+            | tar -xf - -C "$RUNNER_TEMP/work/metroid/imgs" --wildcards '*product.img'
+          rm -f "$RUNNER_TEMP/work/dl/metroid"/*image-logical.tar.zst.*
+          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -X /app/EssentialApps -i "$RUNNER_TEMP/work/metroid/imgs/product.img" -o "$RUNNER_TEMP/work/metroid/extracted"
+          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -X /priv-app/AICorePrebuilt -i "$RUNNER_TEMP/work/metroid/imgs/product.img" -o "$RUNNER_TEMP/work/metroid/extracted"
+          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -X /etc/sysconfig/com.nothing.essentialapps.xml -i "$RUNNER_TEMP/work/metroid/imgs/product.img" -o "$RUNNER_TEMP/work/metroid/extracted"
+          rm -f "$RUNNER_TEMP/work/metroid/imgs/product.img"
+          df -h
+
+      - name: Download & extract Nothing OS 5.0 Galaxian MTK base (staged)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${{ inputs.galaxian_tag }}" -R spike0en/nothing_archive --json assets \
+            --jq '.assets[] | select(.name | test("image-logical")) | .url' > "$RUNNER_TEMP/work/dl/galaxian/urls.txt"
+          aria2c -i "$RUNNER_TEMP/work/dl/galaxian/urls.txt" -j 3 -x 16 -s 16 -k 2M --file-allocation=none --console-log-level=warn \
+            -d "$RUNNER_TEMP/work/dl/galaxian"
+          cat "$RUNNER_TEMP/work/dl/galaxian"/*image-logical.tar.zst.* | zstd -dc -T0 \
+            | tar -xf - -C "$RUNNER_TEMP/work/galaxian/imgs" --wildcards '*system.img' '*system_ext.img' '*product.img'
+          rm -f "$RUNNER_TEMP/work/dl/galaxian"/*image-logical.tar.zst.*
+          for p in system system_ext product; do
+            "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -x -i "$RUNNER_TEMP/work/galaxian/imgs/${p}.img" -o "$RUNNER_TEMP/work/galaxian/extracted"
+            rm -f "$RUNNER_TEMP/work/galaxian/imgs/${p}.img"
+          done
+          df -h
+
+      - name: Build overlays, apply hybrid port patches, validate SEPolicy & repack EROFS
+        run: |
+          WORK_DIR="$RUNNER_TEMP/work" \
+          OUT_DIR="$RUNNER_TEMP/work/out" \
+          TOOLS_DIR="$RUNNER_TEMP/tools" \
+          ./port.sh
+          rm -rf "$RUNNER_TEMP/work/galaxian/extracted" "$RUNNER_TEMP/work/base/extracted" "$RUNNER_TEMP/work/metroid/extracted"
+          df -h
+
+      - name: Pack verified split 7z release archive (<1.8 GiB volumes)
+        run: |
+          cp README.md CHANGELOG.md "$RUNNER_TEMP/work/out/"
+          cd "$RUNNER_TEMP/work/out"
+          7z a -t7z -mx=1 -mmt=on -v1800m "$RUNNER_TEMP/work/release/NothingOS5-degas-${{ inputs.release_tag }}.7z" \
+            system.img system_ext.img product.img vbmeta.img vbmeta_system.img vbmeta_vendor.img \
+            flash-all.sh flash-all.bat SHA256SUMS README.md CHANGELOG.md
+          7z t "$RUNNER_TEMP/work/release/NothingOS5-degas-${{ inputs.release_tag }}.7z.001"
+          cd "$RUNNER_TEMP/work/release"
+          sha256sum NothingOS5-degas-${{ inputs.release_tag }}.7z.* > ARCHIVE_SHA256SUMS
+          ls -lh
+          cat ARCHIVE_SHA256SUMS
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat <<EOF > "$RUNNER_TEMP/release_notes.md"
+          ## Nothing OS 5.0 Hybrid (Android 17) для Xiaomi 14T (\`degas\`) — \`${{ inputs.release_tag }}\`
+
+          - **Основа (\`vendor\`/\`odm\`/ядро/модем)**: Xiaomi 14T EEA **\`OS3.0.306.0.WNEEUXM\`**
+          - **Системная база**: Nothing OS 5.0 (Android 17) **\`${{ inputs.galaxian_tag }}\`** (MediaTek MSSI 64-only)
+          - **Гибридные фичи Phone (3)**: **\`${{ inputs.metroid_tag }}\`** (\`EssentialApps\`, \`AICorePrebuilt\`, All-Day AOD, Stepless Volume, Essential Voice, Flip to Record, Slide Curve, 144 Гц)
+
+          ### Установка
+          1. Скачайте **все части архива** (\`.7z.001\`, \`.002\`, \`.003\`) в одну папку и распакуйте **7-Zip**.
+          2. Убедитесь, что на телефоне стоит база **\`OS3.0.306.0.WNEEUXM\`** и разблокирован загрузчик.
+          3. Переведите 14T в Fastboot (\`Power + Vol-\`) и запустите \`flash-all.bat\` (Windows) или \`./flash-all.sh\` (Linux/macOS). Сделайте wipe data при запросе.
+
+          ### Контрольные суммы архивов (\`ARCHIVE_SHA256SUMS\`)
+          \`\`\`
+          $(cat "$RUNNER_TEMP/work/release/ARCHIVE_SHA256SUMS")
+          \`\`\`
+
+          ### Контрольные суммы образов (\`SHA256SUMS\`)
+          \`\`\`
+          $(cat "$RUNNER_TEMP/work/out/SHA256SUMS")
+          \`\`\`
+          EOF
+
+          gh release delete "${{ inputs.release_tag }}" -y 2>/dev/null || true
+          gh release create "${{ inputs.release_tag }}" \
+            --title "Nothing OS 5.0 Hybrid ${{ inputs.release_tag }} for Xiaomi 14T (degas / OS3.0.306.0.WNEEUXM)" \
+            --notes-file "$RUNNER_TEMP/release_notes.md" \
+            "$RUNNER_TEMP/work/release"/NothingOS5-degas-${{ inputs.release_tag }}.7z.* \
+            "$RUNNER_TEMP/work/release/ARCHIVE_SHA256SUMS" \
+            "$RUNNER_TEMP/work/out/SHA256SUMS"
