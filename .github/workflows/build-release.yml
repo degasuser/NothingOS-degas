@@ -111,9 +111,9 @@ jobs:
           rm -f "$RUNNER_TEMP/work/dl/metroid"/*image-logical.tar.zst.*
           "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -r -f -X /app/EssentialApps -i "$RUNNER_TEMP/work/metroid/imgs/product.img" -o "$RUNNER_TEMP/work/metroid/extracted"
           "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -r -f -X /priv-app/AICorePrebuilt -i "$RUNNER_TEMP/work/metroid/imgs/product.img" -o "$RUNNER_TEMP/work/metroid/extracted"
-          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -f -X /etc/sysconfig/com.nothing.essentialapps.xml -i "$RUNNER_TEMP/work/metroid/imgs/product.img" -o "$RUNNER_TEMP/work/metroid/extracted"
+          "$RUNNER_TEMP/tools/erofs/extract.erofs" -T8 -s -r -f -X /etc/sysconfig -i "$RUNNER_TEMP/work/metroid/imgs/product.img" -o "$RUNNER_TEMP/work/metroid/extracted"
           rm -f "$RUNNER_TEMP/work/metroid/imgs/product.img"
-          ls -la "$RUNNER_TEMP/work/metroid/extracted/product/app/EssentialApps" "$RUNNER_TEMP/work/metroid/extracted/product/priv-app/AICorePrebuilt"
+          ls -la "$RUNNER_TEMP/work/metroid/extracted/product/app/EssentialApps" "$RUNNER_TEMP/work/metroid/extracted/product/priv-app/AICorePrebuilt" "$RUNNER_TEMP/work/metroid/extracted/product/etc/sysconfig/com.nothing.essentialapps.xml"
           df -h
 
       - name: Download & extract Nothing OS 5.0 Galaxian MTK base (staged)
